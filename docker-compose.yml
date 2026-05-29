@@ -1,0 +1,11 @@
+services:
+  build-exe:
+    image: batonogov/pyinstaller-windows:latest
+    platform: linux/amd64
+    volumes:
+      - ./:/src
+    command: >
+      sh -c "pip install -r requirements.txt &&
+             pyinstaller --onefile --windowed --clean
+             --name image_resizer
+             image_resizer_gui_v2.py"
