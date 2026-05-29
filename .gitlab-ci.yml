@@ -1,0 +1,20 @@
+stages:
+  - build
+
+build-exe:
+  stage: build
+  # Хмарний Windows-раннер GitLab.com (PowerShell).
+  tags:
+    - saas-windows-medium-amd64
+  script:
+    # Python на цьому раннері не передвстановлений — ставимо через Chocolatey.
+    - choco install python -y --no-progress
+    - refreshenv
+    - python -m pip install --upgrade pip
+    - pip install -r requirements.txt pyinstaller
+    - pyinstaller --onefile --windowed --clean --name image_resizer image_resizer_gui_v2.py
+  artifacts:
+    name: image_resizer-windows
+    paths:
+      - dist/image_resizer.exe
+    expire_in: 4 weeks
