@@ -24,13 +24,14 @@ build-exe:
       - dist/image_resizer.exe
     expire_in: 4 weeks
 
-# Веб-версія (JS) — публікується на GitLab Pages автоматично з гілки main.
+# Веб-версія (Vite + Vue) — збирається і публікується на GitLab Pages
+# автоматично з гілки main. Vite кладе результат одразу в public/.
 pages:
   stage: deploy
-  image: alpine:latest
+  image: node:20-alpine
   script:
-    - mkdir -p public
-    - cp index.html public/index.html
+    - npm ci
+    - npm run build
   artifacts:
     paths:
       - public

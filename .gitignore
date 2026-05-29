@@ -7,6 +7,10 @@ build/
 dist/
 *.spec
 
+# Node / Vite
+node_modules/
+public/
+
 # IDE
 .idea/
 

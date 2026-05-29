@@ -1,0 +1,24 @@
+:root {
+  --green: #4CAF50;
+  --green-d: #43a047;
+  --red: #f44336;
+  --bg: #f4f6f8;
+  --card: #ffffff;
+  --text: #2b2f33;
+  --muted: #6b7280;
+  --border: #e3e7eb;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 32px 16px;
+}
