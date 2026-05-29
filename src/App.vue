@@ -1,14 +1,14 @@
 <script setup>
 import { ref, computed } from 'vue'
-import JSZip from 'jszip'
-import { loadImage, resizeToWidth, canvasToBlob, isJpeg } from './resize.js'
+import { resizeBatch, ALLOWED_TYPES } from './resize.js'
 
-// --- Опції (як у Python-резайзері) ---
-const targetWidth = ref(1100)        // Ширина (px), дефолт 1100
-const quality = ref(100)             // Якість JPEG (%), дефолт 100
-const files = ref([])                // Обрані зображення
+// --- Опції ресайзу ---
+const mode = ref('width')        // за чим підганяти: 'width' | 'height'
+const targetWidth = ref(1100)
+const targetHeight = ref(1100)
 
-// --- Стан обробки ---
+// --- Стан ---
+const files = ref([])
 const isProcessing = ref(false)
 const isCancelled = ref(false)
 const processed = ref(0)
@@ -22,7 +22,7 @@ const progressPct = computed(() =>
 )
 
 function pickFiles(list) {
-  files.value = Array.from(list).filter((f) => f.type.startsWith('image/'))
+  files.value = Array.from(list).filter((f) => ALLOWED_TYPES.includes(f.type))
   status.value = files.value.length
     ? `Обрано файлів: ${files.value.length}`
     : 'Зображень не знайдено'
@@ -38,56 +38,46 @@ function cancel() {
   status.value = 'Скасування...'
 }
 
+function downloadZip(blob) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = 'resized_images.zip'
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+
 async function start() {
-  const width = Number(targetWidth.value)
-  if (!Number.isInteger(width) || width <= 0) {
-    alert('Ширина має бути цілим числом більшим за 0')
+  const byWidth = mode.value === 'width'
+  const value = Number(byWidth ? targetWidth.value : targetHeight.value)
+  if (!Number.isInteger(value) || value <= 0) {
+    alert(`${byWidth ? 'Ширина' : 'Висота'} має бути цілим числом більшим за 0`)
     return
   }
-  let q = Number(quality.value)
-  if (!Number.isInteger(q) || q < 1 || q > 100) q = 100
+  const target = byWidth ? { width: value } : { height: value }
 
   isCancelled.value = false
   isProcessing.value = true
   processed.value = 0
   total.value = files.value.length
 
-  const zip = new JSZip()
-  let errors = 0
+  const result = await resizeBatch(files.value, {
+    target,
+    onProgress: (done) => {
+      processed.value = done
+      status.value = `Оброблено: ${done} / ${total.value}`
+    },
+    shouldCancel: () => isCancelled.value,
+  })
 
-  for (const file of files.value) {
-    if (isCancelled.value) {
-      status.value = `Скасовано на ${processed.value} / ${total.value}`
-      isProcessing.value = false
-      return
-    }
-    try {
-      const img = await loadImage(file)
-      const canvas = resizeToWidth(img, width)
-      const jpg = isJpeg(file)
-      const type = jpg ? 'image/jpeg' : file.type || 'image/png'
-      const blob = await canvasToBlob(canvas, type, jpg ? q / 100 : undefined)
-      if (blob) zip.file(file.name, blob)
-      else errors++
-    } catch (e) {
-      errors++
-      console.warn('Помилка:', file.name, e)
-    }
-    processed.value++
-    status.value = `Оброблено: ${processed.value} / ${total.value}`
+  if (result.cancelled) {
+    status.value = `Скасовано на ${result.processed} / ${total.value}`
+  } else {
+    status.value = 'Пакування у ZIP...'
+    downloadZip(result.blob)
+    status.value = `Готово: ${result.processed - result.errors} з ${total.value}`
+      + (result.errors ? ` · з помилками: ${result.errors}` : '')
   }
 
-  status.value = 'Пакування у ZIP...'
-  const content = await zip.generateAsync({ type: 'blob' })
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(content)
-  a.download = 'resized_images.zip'
-  a.click()
-  URL.revokeObjectURL(a.href)
-
-  let msg = `Готово: ${processed.value - errors} з ${total.value}`
-  if (errors) msg += ` · з помилками: ${errors}`
-  status.value = msg
   isProcessing.value = false
 }
 </script>
@@ -109,20 +99,22 @@ async function start() {
       Перетягни зображення сюди або <strong>натисни, щоб обрати</strong>
       <div v-if="files.length" class="count">Обрано файлів: {{ files.length }}</div>
     </div>
-    <input ref="fileInput" type="file" accept="image/*" multiple hidden
+    <input ref="fileInput" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden
            @change="pickFiles($event.target.files)" />
 
     <div class="row">
-      <div>
-        <label>Ширина (px)</label>
-        <input type="number" v-model.number="targetWidth" min="1" max="20000" />
+      <div :class="{ active: mode === 'width' }">
+        <label>Ширина (px) <span v-if="mode !== 'width'" class="auto">авто</span></label>
+        <input type="number" v-model.number="targetWidth" @focus="mode = 'width'"
+               min="1" max="20000" />
       </div>
-      <div>
-        <label>Якість JPEG (%)</label>
-        <input type="number" v-model.number="quality" min="1" max="100" />
+      <div :class="{ active: mode === 'height' }">
+        <label>Висота (px) <span v-if="mode !== 'height'" class="auto">авто</span></label>
+        <input type="number" v-model.number="targetHeight" @focus="mode = 'height'"
+               min="1" max="20000" />
       </div>
     </div>
-    <p class="fmt-note">Підтримка: JPG, PNG, WEBP, BMP, GIF. (TIFF браузер не декодує.)</p>
+    <p class="fmt-note">Другий бік рахується пропорційно. Підтримка: JPG, PNG, WEBP</p>
 
     <div class="bar-wrap"><div class="bar" :style="{ width: progressPct + '%' }"></div></div>
     <div class="status">{{ status }}</div>
@@ -169,6 +161,11 @@ input[type="number"] {
   font-size: 15px;
 }
 input[type="number"]:focus { outline: none; border-color: var(--green); }
+/* Активне поле (за яким підганяємо) підсвічуємо, друге — приглушене. */
+.row > div.active label { color: var(--green-d); }
+.row > div.active input[type="number"] { border-color: var(--green); }
+.row > div:not(.active) input[type="number"] { background: #f7f8f9; color: #9aa1a8; }
+.auto { font-weight: 400; font-size: 11px; color: var(--muted); text-transform: uppercase; }
 .fmt-note { font-size: 12px; color: var(--muted); margin: -8px 0 18px; }
 .bar-wrap { height: 8px; background: var(--border); border-radius: 99px; overflow: hidden; margin-bottom: 8px; }
 .bar { height: 100%; width: 0; background: var(--green); transition: width 0.1s; }

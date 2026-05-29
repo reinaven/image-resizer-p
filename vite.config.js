@@ -6,6 +6,8 @@ export default defineConfig({
   // і на унікальному домені.
   base: './',
   plugins: [vue()],
+  // Статичної вихідної папки немає — вимикаємо, щоб не конфліктувала з outDir.
+  publicDir: false,
   build: {
     // GitLab Pages публікує вміст папки public/.
     outDir: 'public',
