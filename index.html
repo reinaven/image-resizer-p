@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Resizer</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  :root {
+    --green: #4CAF50;
+    --green-d: #43a047;
+    --bg: #f4f6f8;
+    --card: #ffffff;
+    --text: #2b2f33;
+    --muted: #6b7280;
+    --border: #e3e7eb;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 32px 16px;
+  }
+  .card {
+    background: var(--card);
+    width: 100%;
+    max-width: 560px;
+    border-radius: 16px;
+    box-shadow: 0 6px 24px rgba(0,0,0,.08);
+    padding: 28px;
+  }
+  h1 { font-size: 22px; margin: 0 0 4px; text-align: center; }
+  .sub { text-align: center; color: var(--muted); font-size: 14px; margin-bottom: 22px; }
+  label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .drop {
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    padding: 28px 16px;
+    text-align: center;
+    color: var(--muted);
+    cursor: pointer;
+    transition: .15s;
+    margin-bottom: 18px;
+  }
+  .drop:hover, .drop.over { border-color: var(--green); background: #f1f8f2; color: var(--text); }
+  .drop strong { color: var(--green-d); }
+  .row { display: flex; gap: 14px; margin-bottom: 18px; flex-wrap: wrap; }
+  .row > div { flex: 1; min-width: 140px; }
+  input[type="number"] {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 15px;
+  }
+  input[type="number"]:focus { outline: none; border-color: var(--green); }
+  .fmt-note { font-size: 12px; color: var(--muted); margin: -8px 0 18px; }
+  .bar-wrap { height: 8px; background: var(--border); border-radius: 99px; overflow: hidden; margin-bottom: 8px; }
+  .bar { height: 100%; width: 0; background: var(--green); transition: width .1s; }
+  .status { font-size: 13px; color: var(--muted); min-height: 18px; margin-bottom: 18px; }
+  button {
+    width: 100%;
+    padding: 13px;
+    font-size: 15px;
+    font-weight: 700;
+    color: #fff;
+    background: var(--green);
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: .15s;
+  }
+  button:hover { background: var(--green-d); }
+  button:disabled { background: #b8c0c4; cursor: not-allowed; }
+  .count { font-weight: 600; color: var(--text); }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>Масове змінення розміру зображень</h1>
+    <p class="sub">Зображення пропорційно змінюються прямо у браузері. Нічого не завантажується на сервер.</p>
+
+    <div class="drop" id="drop">
+      Перетягни зображення сюди або <strong>натисни, щоб обрати</strong>
+      <div class="count" id="count" style="margin-top:8px;"></div>
+    </div>
+    <input type="file" id="files" accept="image/*" multiple hidden>
+
+    <div class="row">
+      <div>
+        <label for="width">Ширина (px)</label>
+        <input type="number" id="width" value="1100" min="1" max="20000">
+      </div>
+      <div>
+        <label for="quality">Якість JPEG (%)</label>
+        <input type="number" id="quality" value="100" min="1" max="100">
+      </div>
+    </div>
+    <p class="fmt-note">Підтримка: JPG, PNG, WEBP, BMP, GIF. (TIFF браузер не декодує.)</p>
+
+    <div class="bar-wrap"><div class="bar" id="bar"></div></div>
+    <div class="status" id="status"></div>
+
+    <button id="start" disabled>Почати</button>
+  </div>
+
+<script>
+const SUPPORTED = ["image/jpeg", "image/png", "image/webp", "image/bmp", "image/gif"];
+
+let selected = [];
+
+const dropEl = document.getElementById("drop");
+const filesEl = document.getElementById("files");
+const countEl = document.getElementById("count");
+const startBtn = document.getElementById("start");
+const bar = document.getElementById("bar");
+const statusEl = document.getElementById("status");
+
+dropEl.addEventListener("click", () => filesEl.click());
+filesEl.addEventListener("change", e => addFiles(e.target.files));
+
+["dragover", "dragenter"].forEach(ev =>
+  dropEl.addEventListener(ev, e => { e.preventDefault(); dropEl.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev =>
+  dropEl.addEventListener(ev, e => { e.preventDefault(); dropEl.classList.remove("over"); }));
+dropEl.addEventListener("drop", e => addFiles(e.dataTransfer.files));
+
+function addFiles(list) {
+  selected = Array.from(list).filter(f => f.type.startsWith("image/"));
+  if (selected.length) {
+    countEl.textContent = `Обрано файлів: ${selected.length}`;
+    startBtn.disabled = false;
+  } else {
+    countEl.textContent = "Зображень не знайдено";
+    startBtn.disabled = true;
+  }
+}
+
+// Кратне зменшення вдвічі дає якісніший результат, ніж одинарний drawImage.
+function resizeToWidth(img, targetWidth) {
+  let canvas = document.createElement("canvas");
+  let w = img.naturalWidth, h = img.naturalHeight;
+
+  if (w === targetWidth) {
+    canvas.width = w; canvas.height = h;
+    canvas.getContext("2d").drawImage(img, 0, 0);
+    return canvas;
+  }
+
+  const targetHeight = Math.max(1, Math.round(h * targetWidth / w));
+
+  let cur = document.createElement("canvas");
+  cur.width = w; cur.height = h;
+  let ctx = cur.getContext("2d");
+  ctx.drawImage(img, 0, 0);
+
+  // Поетапно ділимо навпіл, поки не наблизимось до цільової ширини.
+  while (cur.width / 2 > targetWidth) {
+    const next = document.createElement("canvas");
+    next.width = Math.round(cur.width / 2);
+    next.height = Math.round(cur.height / 2);
+    const nctx = next.getContext("2d");
+    nctx.imageSmoothingEnabled = true;
+    nctx.imageSmoothingQuality = "high";
+    nctx.drawImage(cur, 0, 0, next.width, next.height);
+    cur = next;
+  }
+
+  const out = document.createElement("canvas");
+  out.width = targetWidth; out.height = targetHeight;
+  const octx = out.getContext("2d");
+  octx.imageSmoothingEnabled = true;
+  octx.imageSmoothingQuality = "high";
+  octx.drawImage(cur, 0, 0, targetWidth, targetHeight);
+  return out;
+}
+
+function canvasToBlob(canvas, type, quality) {
+  return new Promise(res => canvas.toBlob(res, type, quality));
+}
+
+function loadImage(file) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); res(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("decode")); };
+    img.src = url;
+  });
+}
+
+startBtn.addEventListener("click", async () => {
+  const targetWidth = parseInt(document.getElementById("width").value, 10);
+  if (!Number.isInteger(targetWidth) || targetWidth <= 0) {
+    alert("Ширина має бути цілим числом більшим за 0");
+    return;
+  }
+  let quality = parseInt(document.getElementById("quality").value, 10);
+  if (!Number.isInteger(quality) || quality < 1 || quality > 100) quality = 100;
+
+  startBtn.disabled = true;
+  const zip = new JSZip();
+  const total = selected.length;
+  let done = 0, errors = 0;
+
+  for (const file of selected) {
+    try {
+      const img = await loadImage(file);
+      const canvas = resizeToWidth(img, targetWidth);
+
+      const isJpg = /jpe?g$/i.test(file.type) || /\.jpe?g$/i.test(file.name);
+      const type = isJpg ? "image/jpeg" : (file.type || "image/png");
+      const blob = await canvasToBlob(canvas, type, isJpg ? quality / 100 : undefined);
+
+      if (blob) zip.file(file.name, blob);
+      else errors++;
+    } catch (e) {
+      errors++;
+      console.warn("Помилка:", file.name, e);
+    }
+    done++;
+    bar.style.width = (done / total * 100) + "%";
+    statusEl.textContent = `Оброблено: ${done} / ${total}`;
+  }
+
+  statusEl.textContent = "Пакування у ZIP...";
+  const content = await zip.generateAsync({ type: "blob" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(content);
+  a.download = "resized_images.zip";
+  a.click();
+  URL.revokeObjectURL(a.href);
+
+  let msg = `Готово: ${done - errors} з ${total}`;
+  if (errors) msg += ` · з помилками: ${errors}`;
+  statusEl.textContent = msg;
+  startBtn.disabled = false;
+});
+</script>
+</body>
+</html>

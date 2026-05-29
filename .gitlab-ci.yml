@@ -1,9 +1,11 @@
 stages:
   - build
+  - deploy
 
+# Збірка Windows .exe — РУЧНА: запускаєш кнопкою ▶ у пайплайні, коли треба.
 build-exe:
   stage: build
-  # Хмарний Windows-раннер GitLab.com (PowerShell).
+  when: manual
   tags:
     - saas-windows-medium-amd64
   script:
@@ -21,3 +23,16 @@ build-exe:
     paths:
       - dist/image_resizer.exe
     expire_in: 4 weeks
+
+# Веб-версія (JS) — публікується на GitLab Pages автоматично з гілки main.
+pages:
+  stage: deploy
+  image: alpine:latest
+  script:
+    - mkdir -p public
+    - cp index.html public/index.html
+  artifacts:
+    paths:
+      - public
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
